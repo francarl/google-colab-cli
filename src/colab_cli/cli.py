@@ -85,6 +85,17 @@ def callback(
             case_sensitive=False,
         ),
     ] = AuthProvider.OAUTH2,
+    token: Annotated[
+        Optional[str],
+        typer.Option(
+            "-t",
+            "--token",
+            help=(
+                "Path to an OAuth2 token JSON file; binds this invocation to "
+                "that account's credentials (ephemeral, keyring untouched)."
+            ),
+        ),
+    ] = None,
     public_api: Annotated[
         Optional[bool],
         typer.Option(
@@ -101,6 +112,7 @@ def callback(
     state.config_path = config
     state.logtostderr = logtostderr
     state.auth_provider = auth
+    state.auth_token = token
     state.use_public_api = public_api
     setup_logging(logtostderr)
 

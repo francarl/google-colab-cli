@@ -929,6 +929,36 @@ def test_cli_public_api_respects_settings_json(
     assert real_state.client.use_public_api is expected
 
 
+def test_cli_token_flag_flows_into_get_credentials(tmp_path, mocker):
+    """`--token PATH` must reach `get_credentials(token_path=...)` when the
+    client is built, binding the invocation to that account's credentials."""
+    from colab_cli.common import State
+    from colab_cli.state import SettingsStore
+
+    real_state = State()
+    real_state._settings_store = SettingsStore(str(tmp_path / "settings.json"))
+    mocker.patch("colab_cli.common.state", real_state)
+    mocker.patch("colab_cli.cli.state", real_state)
+    m_gc = mocker.patch("colab_cli.common.get_credentials", return_value=MagicMock())
+    mocker.patch("colab_cli.client.Client.list_assignments", return_value=[])
+    mocker.patch("colab_cli.auto_update.run_background_check")
+
+    token_file = tmp_path / "token.json"
+    token_file.write_text('{"token": "t"}')
+    config_file = str(tmp_path / "sessions.json")
+
+    result = runner.invoke(
+        app, ["--config", config_file, "--token", str(token_file), "sessions"]
+    )
+
+    assert result.exit_code == 0, result.output
+    m_gc.assert_called_once_with(
+        real_state.client_oauth_config,
+        provider=real_state.auth_provider,
+        token_path=str(token_file),
+    )
+
+
 def test_cli_test_public_api_hidden_and_reports_status(mock_common_state):
     help_res = runner.invoke(app, ["--help"])
     assert "test-public-api" not in help_res.output

@@ -233,7 +233,9 @@ def whoami():
     # impersonated creds) don't populate `.token` until refresh() is called,
     # so we always refresh — cheap, ~1 RPC, and avoids a confusing
     # `creds.token is None` failure mode for valid credentials.
-    sess = get_credentials(state.client_oauth_config, provider=provider)
+    sess = get_credentials(
+        state.client_oauth_config, provider=provider, token_path=state.auth_token
+    )
     creds = sess.credentials
     try:
         from google.auth.transport.requests import Request as _GoogleAuthRequest

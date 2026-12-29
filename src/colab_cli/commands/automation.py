@@ -154,7 +154,9 @@ def run_automation(
             )
 
             creds = get_credentials(
-                state.client_oauth_config, provider=state.auth_provider
+                state.client_oauth_config,
+                provider=state.auth_provider,
+                token_path=state.auth_token,
             )
             resp = creds.request("GET", url, params=params)
             data = _parse_propagation_response(resp)

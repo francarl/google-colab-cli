@@ -495,6 +495,8 @@ def _proxy_command(session: SessionState, identity: Optional[str], mode: str) ->
     argv = [path_arg(sys.executable), "-m", "colab_cli.cli"]
     if state.auth_provider is not AuthProvider.OAUTH2:
         argv += ["--auth", state.auth_provider.value]
+    if state.auth_token:
+        argv += ["--token", path_arg(os.path.abspath(state.auth_token))]
     if state.config_path:
         argv += ["--config", path_arg(os.path.abspath(state.config_path))]
     argv += ["ssh", "--proxy-mode", "-s", session.name]

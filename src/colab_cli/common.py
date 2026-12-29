@@ -49,6 +49,7 @@ class State:
         self.config_path = None
         self.logtostderr = False
         self.auth_provider = AuthProvider.OAUTH2
+        self.auth_token: Optional[str] = None
         self.use_public_api: Optional[bool] = None
         self._client = None
         self._store = None
@@ -80,7 +81,9 @@ class State:
     def client(self):
         if self._client is None:
             creds = get_credentials(
-                self.client_oauth_config, provider=self.auth_provider
+                self.client_oauth_config,
+                provider=self.auth_provider,
+                token_path=self.auth_token,
             )
             use_public = (
                 self.use_public_api

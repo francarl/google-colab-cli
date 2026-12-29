@@ -473,9 +473,39 @@ def _get_adc_credentials() -> Credentials:
     return creds
 
 
+def _get_token_file_credentials(path: str) -> Credentials:
+    """Build credentials from an OAuth2 token JSON file provided via ``--token``.
+
+    Ephemeral: the keyring is neither read nor written, so the file's account
+    binds only this invocation. Expired tokens are refreshed in place when a
+    refresh token is present; anything else is a hard error (the user named
+    this account explicitly, so silently falling back to another credential
+    would be misleading).
+    """
+    try:
+        with open(path) as f:
+            info = json.load(f)
+    except FileNotFoundError:
+        raise FileNotFoundError(f"Token file not found: {path}")
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Token file {path} is not valid JSON: {e}")
+
+    creds = Credentials.from_authorized_user_info(info)
+    if not creds.valid:
+        if creds.expired and creds.refresh_token:
+            creds.refresh(Request())
+        if not creds.valid:
+            raise ValueError(
+                f"Token file {path} does not contain usable credentials "
+                "(expired and refresh failed or unavailable)."
+            )
+    return creds
+
+
 def get_credentials(
     config_path: Optional[str] = None,
     provider: AuthProvider = AuthProvider.OAUTH2,
+    token_path: Optional[str] = None,
 ) -> requests.AuthorizedSession:
     """Unified entry point for retrieving an authorized session.
 
@@ -483,7 +513,13 @@ def get_credentials(
       config_path: Path to the OAuth2 client config JSON. Only consulted when
         ``provider`` is ``OAUTH2``.
       provider: Which authentication strategy to use.
+      token_path: Path to an OAuth2 token JSON file (``--token``). When given,
+        its credentials are used directly for this invocation: the keyring,
+        legacy token file and remote flow are bypassed (ephemeral).
     """
+    if token_path:
+        return requests.AuthorizedSession(_get_token_file_credentials(token_path))
+
     if provider == AuthProvider.OAUTH2:
         if not config_path:
             config_path = os.path.expanduser("~/.colab-cli-oauth-config.json")

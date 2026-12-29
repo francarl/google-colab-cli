@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-29: `colab whoami` and the `colab drivemount` credential-propagation path now honor the global `-t/--token` flag: both pass `token_path=state.auth_token` to `auth.get_credentials`, so they operate against the explicitly provided account's credentials instead of the keyring/ADC. When `-t` is given, `get_credentials` short-circuits to `_get_token_file_credentials` (ephemeral; keyring untouched).
 2026-12-07: `run_automation` in `commands/automation.py` now propagates non-zero kernel exit statuses via `_exit_code_from_outputs` (matching `colab exec` and `colab run`) so failed `colab install`, `colab drivemount`, and `colab auth` invocations exit non-zero after cleaning up session state. `drivefs_hook` also verifies `data.get("success")` on the post-consent `dryrun="false"` response before reporting `"Credentials propagated"`, and `install`/`drivemount` embed user-supplied package specs and mount paths via `repr()`.
 2026-11-30: `_run_with_timeout` in `auth.py` now sets a `cancel_event` on timeout so keyring worker threads that unblock from `_check_linux_keyring_locked` after timing out skip stale lock warnings and abort before calling `get_password`/`set_password`/`delete_password`. Unit tests now enforce `keyring.backends.null.Keyring` (and `PYTHON_KEYRING_BACKEND`) for the entire pytest process via `pytest_configure` in `tests/conftest.py` instead of restoring the host OS keyring between tests, and timeout tests in `tests/test_auth.py` join spawned daemon threads before fixture teardown.
 2026-11-23: Added standalone version-gated update notices fetched from a movable GitHub tag (`notices_url`, defaulting to `https://raw.githubusercontent.com/googlecolab/google-colab-cli/refs/tags/notices/notices.json`) and cached as `update_notices` in `Settings`. Matching PEP 440 `affects` rules display via `announce_notices` independently of whether PyPI reports a newer version, HTTP 404 silently clears retracted notices without warning, transient errors preserve cached notices, and ANSI/control sequences are stripped.
@@ -36,7 +37,12 @@ managing local state, or inspecting the environment.
 ## Authentication Strategies (CLI Backend)
 
 The CLI supports two authentication strategies for talking to the Colab
-backend, selected via the global `--auth=<provider>` flag:
+backend, selected via the global `--auth=<provider>` flag, plus an ephemeral
+override: the global `-t/--token` flag points at an OAuth2 token JSON file
+(same format the keyring stores); when given, `get_credentials` uses those
+credentials directly for the invocation — no keyring read/write, no remote
+flow — binding it to that account. Every consumer of `get_credentials`
+(`state.client`, `whoami`, drivemount propagation) honors it.
 
 1.  **`oauth2`** (default): Public `InstalledAppFlow` via
     `google-auth-oauthlib`, but run with a **remote copy-paste flow** rather

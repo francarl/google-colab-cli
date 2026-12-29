@@ -662,6 +662,16 @@ def test_proxy_command_keeps_global_options(
     ]
 
 
+def test_proxy_command_forwards_token_path(mock_common_state, mocker):
+    """The ssh ProxyCommand child is a fresh CLI process; an ephemeral
+    `--token` must be forwarded (absolute path) so it keeps the same account."""
+    mocker.patch.object(ssh_module.sys, "platform", "linux")
+    mock_common_state.auth_token = "/home/u/token.json"
+    session = _make_session(name="s")
+    argv = shlex.split(ssh_module._proxy_command(session, None, "interactive"))
+    assert argv[argv.index("--token") + 1] == os.path.abspath("/home/u/token.json")
+
+
 # --- --force flag -----------------------------------------------------------
 
 

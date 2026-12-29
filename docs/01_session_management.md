@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-29: Added global `-t/--token` flag: a path to an OAuth2 token JSON file (same format the keyring stores, with `token`, `refresh_token`, `client_id`, `client_secret`, `scopes`, `expiry`) whose credentials bind the current invocation to that account. Ephemeral — the keyring is neither read nor written, expired tokens are refreshed in place via their refresh token, and a missing file, invalid JSON, or expired-without-refresh-token token is a hard error. `_proxy_command` in `ssh.py` forwards `--token` (absolute path) to the child CLI so bridged sessions keep the same account.
 2026-12-06: Inverted `HIGH_MEM_ONLY_ACCELERATORS` into the `HIGH_MEM_MACHINES` allowlist (`NONE`, `T4`, `A100`) so any other accelerator defaults to omitting `shape=hm`.
 2026-12-06: Added `G4` and `H100` to `HIGH_MEM_ONLY_ACCELERATORS` so `--high-mem` resolves to `Shape.STANDARD` (omitting `shape=hm`) and prints the ignored notice instead of triggering HTTP 400 from `/tun/m/assign`.
 2026-12-04: Changed global `--public-api/--no-public-api` CLI option in `cli.py` to `Optional[bool] = None` so `settings.json`'s `use_public_api` takes effect whenever the flag and `COLAB_CLI_PUBLIC_API` are omitted (instead of being overridden to `False`).
@@ -148,13 +149,14 @@ The runtime proxy token (`runtimeProxyInfo.token`) authenticates every request t
 - **VM Resource Usage**: Add real-time resource usage (CPU/RAM/GPU) to the `status` output by executing a diagnostic snippet on the VM (distinct from account-level CU info, which is available via `colab usage`).
 
 ## Implementation Details
-- **Authentication**: Uses `google-auth-oauthlib` (`InstalledAppFlow` remote copy-paste flow, default `--auth oauth2`) or Application Default Credentials (`--auth adc`).
+- **Authentication**: Uses `google-auth-oauthlib` (`InstalledAppFlow` remote copy-paste flow, default `--auth oauth2`), Application Default Credentials (`--auth adc`), or — when `-t/--token` is given — the credentials in the provided token JSON file directly (ephemeral, bypasses both).
 - **Global Flags**:
     - `--auth`: Authentication strategy (`oauth2` or `adc`, default: `oauth2`). User ADC credentials require `gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory`.
+    - `-t`, `--token`: Path to an OAuth2 token JSON file (the format persisted in the keyring). When provided, its credentials are used for this invocation, binding it to that account; the keyring, legacy token file and remote flow are bypassed (ephemeral). Expired tokens are refreshed in place when a refresh token is present. Honored by every command that builds a client (`state.client`, `whoami`, `drivemount` propagation) and forwarded by the `ssh` ProxyCommand.
     - `-c`, `--client-oauth-config`: Path to the client secrets JSON file (default: `~/.colab-cli-oauth-config.json`).
     - `--config`: Path to the session state JSON file (default: `~/.config/colab-cli/sessions.json`).
     - `--public-api/--no-public-api`: Select the Colab Public API (`colaboratory.googleapis.com`) vs. the legacy tunnel API (`COLAB_CLI_PUBLIC_API` env var; defaults to `None` so `~/.config/colab-cli/settings.json`'s `use_public_api` applies when unset, which itself defaults to `False`).
-- **Token Storage**: Credentials are persisted to the OS native keyring via the `keyring` library (`service_name="google-colab-cli"`, `username="oauth_token"`) after the initial flow. If the keyring is inaccessible or locked, `_run_remote_flow` is invoked for the current run and a warning is printed to stderr. A legacy `~/.config/colab-cli/token.json` is migrated into the keyring on first use and deleted after a successful keyring write, or immediately if the keyring already holds a token.
+- **Token Storage**: Credentials are persisted to the OS native keyring via the `keyring` library (`service_name="google-colab-cli"`, `username="oauth_token"`) after the initial flow. If the keyring is inaccessible or locked, `_run_remote_flow` is invoked for the current run and a warning is printed to stderr. A legacy `~/.config/colab-cli/token.json` is migrated into the keyring on first use and deleted after a successful keyring write, or immediately if the keyring already holds a token. When `-t/--token` is given, none of these paths is consulted: the file's credentials are used for the current invocation only (ephemeral) and the keyring is never read or written.
 - Use `requests` for robust HTTP interactions and `pydantic` for schema validation.
 - Handle authentication headers (likely `Authorization: Bearer <token>` or cookies).
 

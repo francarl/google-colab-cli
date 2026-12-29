@@ -1015,3 +1015,86 @@ def test_unit_tests_isolate_keyring_via_env_and_null_backend():
     """Unit tests lock PYTHON_KEYRING_BACKEND and active keyring to the null backend."""
     assert os.environ.get("PYTHON_KEYRING_BACKEND") == "keyring.backends.null.Keyring"
     assert isinstance(keyring.get_keyring(), keyring.backends.null.Keyring)
+
+
+def _write_token_file(tmp_path, info):
+    p = tmp_path / "token.json"
+    p.write_text(json.dumps(info))
+    return str(p)
+
+
+def test_get_credentials_token_path_uses_provided_file(mock_deps, tmp_path):
+    path = _write_token_file(tmp_path, {"token": "valid", "refresh_token": "r"})
+
+    mock_creds = MagicMock()
+    mock_creds.valid = True
+    mock_deps["creds_cls"].from_authorized_user_info.return_value = mock_creds
+
+    get_credentials(token_path=path)
+
+    mock_deps["creds_cls"].from_authorized_user_info.assert_called_once_with(
+        {"token": "valid", "refresh_token": "r"}
+    )
+    mock_deps["keyring"].get_password.assert_not_called()
+    mock_deps["keyring"].set_password.assert_not_called()
+    mock_deps["flow_cls"].from_client_config.assert_not_called()
+    mock_deps["session"].assert_called_once_with(mock_creds)
+
+
+def test_get_credentials_token_expired_refreshes_ephemeral(mock_deps, tmp_path):
+    path = _write_token_file(tmp_path, {"token": "old", "refresh_token": "r"})
+
+    mock_creds = MagicMock()
+    mock_creds.valid = False
+    mock_creds.expired = True
+    mock_creds.refresh_token = "r"
+    mock_creds.to_json.return_value = '{"token":"fresh"}'
+    mock_creds.refresh.side_effect = lambda *a, **k: setattr(mock_creds, "valid", True)
+    mock_deps["creds_cls"].from_authorized_user_info.return_value = mock_creds
+
+    get_credentials(token_path=path)
+
+    mock_creds.refresh.assert_called_once()
+    mock_deps["keyring"].set_password.assert_not_called()
+    mock_deps["session"].assert_called_once_with(mock_creds)
+
+
+def test_get_credentials_token_expired_without_refresh_raises(mock_deps, tmp_path):
+    path = _write_token_file(tmp_path, {"token": "old"})
+
+    mock_creds = MagicMock()
+    mock_creds.valid = False
+    mock_creds.expired = True
+    mock_creds.refresh_token = None
+    mock_deps["creds_cls"].from_authorized_user_info.return_value = mock_creds
+
+    with pytest.raises(ValueError, match="does not contain usable credentials"):
+        get_credentials(token_path=path)
+
+
+def test_get_credentials_token_missing_file_raises(mock_deps, tmp_path):
+    with pytest.raises(FileNotFoundError, match="Token file not found"):
+        get_credentials(token_path=str(tmp_path / "nope.json"))
+
+
+def test_get_credentials_token_bad_json_raises(mock_deps, tmp_path):
+    p = tmp_path / "bad.json"
+    p.write_text("{not json")
+    with pytest.raises(ValueError, match="not valid JSON"):
+        get_credentials(token_path=str(p))
+
+
+def test_get_credentials_token_path_precedes_keyring(mock_deps, tmp_path):
+    path = _write_token_file(tmp_path, {"token": "valid"})
+    mock_deps["keyring"].get_password.return_value = '{"token": "from-keyring"}'
+
+    mock_creds = MagicMock()
+    mock_creds.valid = True
+    mock_deps["creds_cls"].from_authorized_user_info.return_value = mock_creds
+
+    get_credentials(token_path=path)
+
+    mock_deps["keyring"].get_password.assert_not_called()
+    mock_deps["creds_cls"].from_authorized_user_info.assert_called_once_with(
+        {"token": "valid"}
+    )
